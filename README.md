@@ -1,18 +1,13 @@
 # Istanbul Earthquake Scenario Visualization Dashboard
 
-An interactive web-based map dashboard visualizing earthquake risk data for Istanbul, built with Python and Folium. Features a **Modern Brutalist** design aesthetic with high-contrast UI elements.
+An interactive web-based map dashboard visualizing earthquake risk data for Istanbul, built with Python and Folium.
 
 ![Dashboard Preview](https://img.shields.io/badge/status-complete-brightgreen) ![Python](https://img.shields.io/badge/python-3.8+-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ## Features
 
-- **Interactive Map**: Dark-themed Leaflet map centered on Istanbul with 39 district markers
+- **Interactive Map**: Leaflet map centered on Istanbul with 39 district markers
 - **Multi-Metric Visualization**: Switch between Risk Score, Casualties, Building Damage, and Infrastructure views
-- **Brutalist UI Design**: 
-  - High contrast black/white/red color palette
-  - Thick borders with hard offset shadows
-  - Uppercase typography with Space Grotesk font
-  - Zero border-radius (sharp corners only)
 - **Statistics Dashboard**: Real-time aggregate numbers for fatalities, injuries, and damage
 - **Dynamic Layer Switching**: Circle marker colors update instantly based on selected metric
 - **Responsive Popups**: Detailed district-level statistics in brutalist-styled popups
@@ -92,18 +87,6 @@ The top-right panel shows:
 - Temporary shelter needs
 - Infrastructure damage points
 
-## Design Philosophy
-
-This dashboard follows **Modern Brutalism** design principles:
-- Raw, honest aesthetic with visible grid structure
-- Industrial feel with thick borders and hard shadows
-- High contrast for maximum readability
-- Typography as a design element (large, uppercase, impactful)
-- No decorative elements or rounded corners
-
-## Screenshots
-
-After generating the dashboard, open `istanbul_earthquake_dashboard.html` in your browser to see the visualization.
 
 ## License
 
