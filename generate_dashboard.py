@@ -4,10 +4,11 @@ Istanbul Earthquake Scenario Visualization Dashboard
 A Folium-based interactive map with Modern Brutalist design aesthetic.
 """
 
-import pandas as pd
-import folium
-from folium import plugins
 import json
+import os
+import tempfile
+import folium
+import pandas as pd
 
 # ============================================================================
 # ISTANBUL DISTRICT COORDINATES (Centroids)
@@ -15,7 +16,7 @@ import json
 DISTRICT_COORDS = {
     "ADALAR": [40.8761, 29.1261],
     "ARNAVUTKÖY": [41.1847, 28.7397],
-    "ATAŞEHIR": [40.9833, 29.1167],
+    "ATAŞEHİR": [40.9833, 29.1167],
     "AVCILAR": [40.9797, 28.7214],
     "BAĞCILAR": [41.0386, 28.8567],
     "BAHÇELİEVLER": [41.0019, 28.8597],
@@ -31,7 +32,7 @@ DISTRICT_COORDS = {
     "ÇEKMEKÖY": [41.0333, 29.1833],
     "ESENLER": [41.0433, 28.8767],
     "ESENYURT": [41.0333, 28.6833],
-    "EYÜPSULTAN": [41.0833, 28.9333],
+    "EYÜP": [41.0833, 28.9333],
     "FATİH": [41.0186, 28.9397],
     "GAZİOSMANPAŞA": [41.0667, 28.9167],
     "GÜNGÖREN": [41.0194, 28.8756],
@@ -54,36 +55,15 @@ DISTRICT_COORDS = {
     "ZEYTİNBURNU": [41.0000, 28.9000],
 }
 
-# Character mapping for Turkish encoding fix
-CHAR_MAP = {
-    'Þ': 'Ş', 'þ': 'ş',
-    'Ý': 'İ', 'ý': 'ı',
-    'Ð': 'Ğ', 'ð': 'ğ',
-    'Ü': 'Ü', 'ü': 'ü',
-    'Ö': 'Ö', 'ö': 'ö',
-    'Ç': 'Ç', 'ç': 'ç',
-}
-
-def fix_turkish_encoding(text):
-    """Fix Turkish character encoding issues."""
-    if pd.isna(text):
-        return text
-    for wrong, correct in CHAR_MAP.items():
-        text = text.replace(wrong, correct)
-    return text
-
 # ============================================================================
 # DATA LOADING AND PROCESSING
 # ============================================================================
 def load_and_process_data(csv_path):
-    """Load CSV and aggregate by district."""
-    df = pd.read_csv(csv_path, sep=';', encoding='latin-1')
-    
-    # Fix Turkish encoding
-    df['ilce_adi'] = df['ilce_adi'].apply(fix_turkish_encoding)
-    df['mahalle_adi'] = df['mahalle_adi'].apply(fix_turkish_encoding)
-    
-    # Aggregate by district
+    """Load CSV (Windows-1254 Turkish encoding) and aggregate by district."""
+    df = pd.read_csv(csv_path, sep=';', encoding='windows-1254')
+    df['ilce_adi'] = df['ilce_adi'].astype(str).str.strip()
+    df['mahalle_adi'] = df['mahalle_adi'].astype(str).str.strip()
+
     agg_cols = {
         'cok_agir_hasarli_bina_sayisi': 'sum',
         'agir_hasarli_bina_sayisi': 'sum',
@@ -97,41 +77,41 @@ def load_and_process_data(csv_path):
         'icme_suyu_boru_hasari': 'sum',
         'atik_su_boru_hasari': 'sum',
         'gecici_barinma': 'sum',
-        'mahalle_adi': 'count'  # neighborhood count
+        'mahalle_adi': 'count',  # neighborhood count
     }
-    
+
     district_df = df.groupby('ilce_adi').agg(agg_cols).reset_index()
     district_df.rename(columns={'mahalle_adi': 'mahalle_sayisi'}, inplace=True)
-    
+
     # Calculate derived metrics
     district_df['total_building_damage'] = (
-        district_df['cok_agir_hasarli_bina_sayisi'] +
-        district_df['agir_hasarli_bina_sayisi'] +
-        district_df['orta_hasarli_bina_sayisi'] +
-        district_df['hafif_hasarli_bina_sayisi']
+        district_df['cok_agir_hasarli_bina_sayisi']
+        + district_df['agir_hasarli_bina_sayisi']
+        + district_df['orta_hasarli_bina_sayisi']
+        + district_df['hafif_hasarli_bina_sayisi']
     )
-    
+
     district_df['total_casualties'] = (
-        district_df['can_kaybi_sayisi'] +
-        district_df['agir_yarali_sayisi'] +
-        district_df['hastanede_tedavi_sayisi'] +
-        district_df['hafif_yarali_sayisi']
+        district_df['can_kaybi_sayisi']
+        + district_df['agir_yarali_sayisi']
+        + district_df['hastanede_tedavi_sayisi']
+        + district_df['hafif_yarali_sayisi']
     )
-    
+
     district_df['total_infrastructure'] = (
-        district_df['dogalgaz_boru_hasari'] +
-        district_df['icme_suyu_boru_hasari'] +
-        district_df['atik_su_boru_hasari']
+        district_df['dogalgaz_boru_hasari']
+        + district_df['icme_suyu_boru_hasari']
+        + district_df['atik_su_boru_hasari']
     )
-    
+
     # Risk score (weighted)
     district_df['risk_score'] = (
-        district_df['can_kaybi_sayisi'] * 100 +
-        district_df['agir_yarali_sayisi'] * 50 +
-        district_df['cok_agir_hasarli_bina_sayisi'] * 10 +
-        district_df['agir_hasarli_bina_sayisi'] * 5
+        district_df['can_kaybi_sayisi'] * 100
+        + district_df['agir_yarali_sayisi'] * 50
+        + district_df['cok_agir_hasarli_bina_sayisi'] * 10
+        + district_df['agir_hasarli_bina_sayisi'] * 5
     )
-    
+
     return df, district_df
 
 # ============================================================================
@@ -467,15 +447,12 @@ BRUTALIST_CSS = """
 # JAVASCRIPT FOR INTERACTIVITY
 # ============================================================================
 def create_brutalist_js(district_df):
-    """Create JavaScript with embedded district data for layer switching."""
-    
-    # Calculate max values
+    """Create JavaScript with embedded district data for dynamic layer switching."""
     max_risk = district_df['risk_score'].max()
     max_casualties = district_df['can_kaybi_sayisi'].max()
     max_buildings = district_df['total_building_damage'].max()
     max_infra = district_df['total_infrastructure'].max()
-    
-    # Build district data JSON
+
     districts_data = {}
     for _, row in district_df.iterrows():
         name = row['ilce_adi']
@@ -483,12 +460,15 @@ def create_brutalist_js(district_df):
             'risk': row['risk_score'] / max_risk if max_risk > 0 else 0,
             'casualties': row['can_kaybi_sayisi'] / max_casualties if max_casualties > 0 else 0,
             'buildings': row['total_building_damage'] / max_buildings if max_buildings > 0 else 0,
-            'infrastructure': row['total_infrastructure'] / max_infra if max_infra > 0 else 0
+            'infrastructure': row['total_infrastructure'] / max_infra if max_infra > 0 else 0,
+            'risk_radius': max(15, min(40, 15 + (row['can_kaybi_sayisi'] / 50))),
+            'casualties_radius': max(15, min(40, 15 + (row['can_kaybi_sayisi'] / 50))),
+            'buildings_radius': max(15, min(40, 15 + (row['total_building_damage'] / 1000))),
+            'infrastructure_radius': max(15, min(40, 15 + (row['total_infrastructure'] / 20))),
         }
-    
-    import json
+
     districts_json = json.dumps(districts_data)
-    
+
     return f"""
 <script>
 // District data for layer switching
@@ -514,40 +494,49 @@ function getColorForRatio(ratio, layerName) {{
 var currentLayer = 'risk';
 var circleMarkers = [];
 
+function collectCircleMarkers() {{
+    if (circleMarkers.length > 0) return circleMarkers;
+    var mapElement = document.querySelector('.folium-map');
+    if (!mapElement) return circleMarkers;
+
+    var map = window[mapElement.id];
+    if (!map) return circleMarkers;
+
+    map.eachLayer(function(layer) {{
+        if (layer instanceof L.CircleMarker && !(layer instanceof L.Circle)) {{
+            circleMarkers.push(layer);
+        }}
+    }});
+    console.log('Found', circleMarkers.length, 'circle markers');
+    return circleMarkers;
+}}
+
+function extractDistrictName(popup) {{
+    if (!popup) return null;
+    var content = popup.getContent();
+    if (!content) return null;
+
+    if (typeof content === 'string') {{
+        var match = content.match(/popup-header">([^<]+)</);
+        return match ? match[1].trim() : null;
+    }}
+    if (content.querySelector) {{
+        var headerEl = content.querySelector('.popup-header');
+        return headerEl ? headerEl.textContent.trim() : null;
+    }}
+    return null;
+}}
+
 document.addEventListener('DOMContentLoaded', function() {{
-    // Wait for map to initialize
-    setTimeout(function() {{
-        // Get map reference
-        var mapElement = document.querySelector('.folium-map');
-        if (!mapElement) return;
-        
-        var mapId = mapElement.id;
-        var map = window[mapId];
-        if (!map) return;
-        
-        // Collect all circle markers
-        map.eachLayer(function(layer) {{
-            if (layer instanceof L.CircleMarker && !(layer instanceof L.Circle)) {{
-                circleMarkers.push(layer);
-            }}
+    var layerBtns = document.querySelectorAll('.layer-btn');
+    layerBtns.forEach(function(btn) {{
+        btn.addEventListener('click', function() {{
+            layerBtns.forEach(function(b) {{ b.classList.remove('active'); }});
+            this.classList.add('active');
+            switchLayer(this.dataset.layer);
         }});
-        
-        console.log('Found', circleMarkers.length, 'circle markers');
-        
-        // Layer switching functionality
-        var layerBtns = document.querySelectorAll('.layer-btn');
-        layerBtns.forEach(function(btn) {{
-            btn.addEventListener('click', function() {{
-                layerBtns.forEach(function(b) {{ b.classList.remove('active'); }});
-                this.classList.add('active');
-                
-                var layerName = this.dataset.layer;
-                switchLayer(layerName);
-            }});
-        }});
-    }}, 1000);
-    
-    // Stats panel collapse
+    }});
+
     var collapseBtn = document.querySelector('.collapse-btn');
     if (collapseBtn) {{
         collapseBtn.addEventListener('click', function() {{
@@ -565,27 +554,23 @@ document.addEventListener('DOMContentLoaded', function() {{
 
 function switchLayer(layerName) {{
     currentLayer = layerName;
-    
-    // Update circle marker colors
-    circleMarkers.forEach(function(marker) {{
-        // Try to get district name from popup content
-        var popup = marker.getPopup();
-        if (popup) {{
-            var content = popup.getContent();
-            // Extract district name from popup header
-            var match = content.match(/popup-header">([^<]+)</);
-            if (match) {{
-                var districtName = match[1].trim();
-                var data = districtData[districtName];
-                if (data) {{
-                    var ratio = data[layerName] || 0;
-                    var newColor = getColorForRatio(ratio, layerName);
-                    marker.setStyle({{ fillColor: newColor }});
-                }}
+    var markers = collectCircleMarkers();
+
+    markers.forEach(function(marker) {{
+        var districtName = extractDistrictName(marker.getPopup());
+        if (districtName && districtData[districtName]) {{
+            var data = districtData[districtName];
+            var ratio = data[layerName] || 0;
+            var newColor = getColorForRatio(ratio, layerName);
+            marker.setStyle({{ fillColor: newColor }});
+
+            var newRadius = data[layerName + '_radius'];
+            if (typeof marker.setRadius === 'function' && newRadius) {{
+                marker.setRadius(newRadius);
             }}
         }}
     }});
-    
+
     // Update legend title
     var legendHeader = document.querySelector('.legend-header');
     if (legendHeader) {{
@@ -597,7 +582,7 @@ function switchLayer(layerName) {{
         }};
         legendHeader.textContent = titles[layerName] || 'RISK LEVEL';
     }}
-    
+
     // Update legend colors
     var legendColors = document.querySelectorAll('.legend-color');
     var scale = colorScales[layerName] || colorScales.risk;
@@ -689,10 +674,11 @@ def create_popup_html(district_data):
     </div>
     """
 
+
 def get_risk_color(risk_score, max_score):
     """Get color based on risk score."""
     ratio = risk_score / max_score if max_score > 0 else 0
-    
+
     if ratio > 0.7:
         return '#FF2E2E'  # High risk - Red
     elif ratio > 0.4:
@@ -704,17 +690,20 @@ def get_risk_color(risk_score, max_score):
     else:
         return '#00FF00'  # Low - Green
 
+
 def create_stats_html(district_df):
     """Create statistics dashboard HTML."""
     total_deaths = int(district_df['can_kaybi_sayisi'].sum())
-    total_injured = int(district_df['agir_yarali_sayisi'].sum() + 
-                       district_df['hastanede_tedavi_sayisi'].sum() +
-                       district_df['hafif_yarali_sayisi'].sum())
+    total_injured = int(
+        district_df['agir_yarali_sayisi'].sum()
+        + district_df['hastanede_tedavi_sayisi'].sum()
+        + district_df['hafif_yarali_sayisi'].sum()
+    )
     total_buildings = int(district_df['total_building_damage'].sum())
     total_collapsed = int(district_df['cok_agir_hasarli_bina_sayisi'].sum())
     total_shelter = int(district_df['gecici_barinma'].sum())
     total_infra = int(district_df['total_infrastructure'].sum())
-    
+
     return f"""
     <div class="stats-dashboard">
         <div class="stats-header">
@@ -750,6 +739,7 @@ def create_stats_html(district_df):
     </div>
     """
 
+
 def create_title_html():
     """Create title overlay HTML."""
     return """
@@ -758,6 +748,7 @@ def create_title_html():
         <div class="title-sub">Risk Analysis Dashboard // Mw 7.5 Scenario</div>
     </div>
     """
+
 
 def create_legend_html():
     """Create legend HTML."""
@@ -789,6 +780,7 @@ def create_legend_html():
     </div>
     """
 
+
 def create_layer_control_html():
     """Create custom layer control HTML."""
     return """
@@ -801,80 +793,41 @@ def create_layer_control_html():
     </div>
     """
 
+
 def generate_dashboard(csv_path, output_path):
     """Generate the complete dashboard."""
     print("Loading and processing data...")
     raw_df, district_df = load_and_process_data(csv_path)
-    
+
     print(f"Processed {len(district_df)} districts from {len(raw_df)} neighborhoods")
-    
+
+    # Validate that every district in CSV has coordinates
+    missing_districts = sorted(set(district_df['ilce_adi']) - set(DISTRICT_COORDS.keys()))
+    if missing_districts:
+        raise ValueError(f"Missing coordinates for districts: {missing_districts}")
+
     # Create base map with dark tiles
     m = folium.Map(
         location=[41.0082, 28.9784],
         zoom_start=10,
         tiles='CartoDB dark_matter',
-        control_scale=True
+        control_scale=True,
     )
-    
-    # Calculate max values for normalization
+
     max_risk = district_df['risk_score'].max()
-    max_casualties = district_df['can_kaybi_sayisi'].max()
-    max_buildings = district_df['total_building_damage'].max()
-    max_infra = district_df['total_infrastructure'].max()
-    
-    # Color functions for each metric
-    def get_casualty_color(value, max_val):
-        ratio = value / max_val if max_val > 0 else 0
-        if ratio > 0.7: return '#FF0000'
-        elif ratio > 0.4: return '#FF4444'
-        elif ratio > 0.2: return '#FF8888'
-        elif ratio > 0.1: return '#FFBBBB'
-        else: return '#FFEEEE'
-    
-    def get_building_color(value, max_val):
-        ratio = value / max_val if max_val > 0 else 0
-        if ratio > 0.7: return '#FF6600'
-        elif ratio > 0.4: return '#FF9933'
-        elif ratio > 0.2: return '#FFCC66'
-        elif ratio > 0.1: return '#FFE699'
-        else: return '#FFF5CC'
-    
-    def get_infra_color(value, max_val):
-        ratio = value / max_val if max_val > 0 else 0
-        if ratio > 0.7: return '#00FFFF'
-        elif ratio > 0.4: return '#66FFFF'
-        elif ratio > 0.2: return '#99FFFF'
-        elif ratio > 0.1: return '#CCFFFF'
-        else: return '#E6FFFF'
-    
-    # Create 4 FeatureGroups for different layers
-    layer_risk = folium.FeatureGroup(name='layer_risk', show=True)
-    layer_casualties = folium.FeatureGroup(name='layer_casualties', show=False)
-    layer_buildings = folium.FeatureGroup(name='layer_buildings', show=False)
-    layer_infrastructure = folium.FeatureGroup(name='layer_infrastructure', show=False)
-    
-    # Add district markers to each layer
-    print("Adding district markers to layers...")
+
+    # Single FeatureGroup; colors and radii are updated dynamically via JS
+    layer_districts = folium.FeatureGroup(name='districts', show=True)
+
+    print("Adding district markers...")
     for _, row in district_df.iterrows():
         district_name = row['ilce_adi']
-        
-        # Find coordinates
-        coords = None
-        for name, coord in DISTRICT_COORDS.items():
-            if name.upper() == district_name.upper():
-                coords = coord
-                break
-        
-        if coords is None:
-            print(f"  Warning: No coordinates for {district_name}")
-            continue
-        
-        # Create popup (same for all layers)
+        coords = DISTRICT_COORDS[district_name]
         popup_html = create_popup_html(row)
-        
-        # Risk layer marker
+
         risk_color = get_risk_color(row['risk_score'], max_risk)
         risk_size = max(15, min(40, 15 + (row['can_kaybi_sayisi'] / 50)))
+
         folium.CircleMarker(
             location=coords,
             radius=risk_size,
@@ -883,105 +836,53 @@ def generate_dashboard(csv_path, output_path):
             weight=3,
             fill=True,
             fill_color=risk_color,
-            fill_opacity=0.85
-        ).add_to(layer_risk)
-        
-        # Casualties layer marker
-        cas_color = get_casualty_color(row['can_kaybi_sayisi'], max_casualties)
-        cas_size = max(15, min(40, 15 + (row['can_kaybi_sayisi'] / 50)))
-        folium.CircleMarker(
-            location=coords,
-            radius=cas_size,
-            popup=folium.Popup(popup_html, max_width=350),
-            color='#000000',
-            weight=3,
-            fill=True,
-            fill_color=cas_color,
-            fill_opacity=0.85
-        ).add_to(layer_casualties)
-        
-        # Buildings layer marker
-        bld_color = get_building_color(row['total_building_damage'], max_buildings)
-        bld_size = max(15, min(40, 15 + (row['total_building_damage'] / 1000)))
-        folium.CircleMarker(
-            location=coords,
-            radius=bld_size,
-            popup=folium.Popup(popup_html, max_width=350),
-            color='#000000',
-            weight=3,
-            fill=True,
-            fill_color=bld_color,
-            fill_opacity=0.85
-        ).add_to(layer_buildings)
-        
-        # Infrastructure layer marker
-        inf_color = get_infra_color(row['total_infrastructure'], max_infra)
-        inf_size = max(15, min(40, 15 + (row['total_infrastructure'] / 20)))
-        folium.CircleMarker(
-            location=coords,
-            radius=inf_size,
-            popup=folium.Popup(popup_html, max_width=350),
-            color='#000000',
-            weight=3,
-            fill=True,
-            fill_color=inf_color,
-            fill_opacity=0.85
-        ).add_to(layer_infrastructure)
-    
-    # Add all layers to map
-    layer_risk.add_to(m)
-    layer_casualties.add_to(m)
-    layer_buildings.add_to(m)
-    layer_infrastructure.add_to(m)
-    
-    # Save map to temp file first to get proper HTML structure
-    import tempfile
-    temp_path = tempfile.mktemp(suffix='.html')
-    m.save(temp_path)
-    
-    # Read the full HTML with proper structure
-    with open(temp_path, 'r', encoding='utf-8') as f:
-        html = f.read()
-    
-    # Clean up temp file
-    import os
-    os.remove(temp_path)
-    
+            fill_opacity=0.85,
+        ).add_to(layer_districts)
+
+    layer_districts.add_to(m)
+
+    # Save map to temp file to get full HTML structure
+    with tempfile.NamedTemporaryFile(suffix='.html', delete=False) as tmp:
+        temp_path = tmp.name
+
+    try:
+        m.save(temp_path)
+        with open(temp_path, 'r', encoding='utf-8') as f:
+            html = f.read()
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
     print("Injecting Brutalist styles...")
-    
-    # Inject CSS before </head>
     html = html.replace('</head>', BRUTALIST_CSS + '</head>')
-    
-    # Inject UI components before </body>
+
     ui_components = (
-        create_title_html() +
-        create_stats_html(district_df) +
-        create_legend_html() +
-        create_layer_control_html() +
-        create_brutalist_js(district_df)
+        create_title_html()
+        + create_stats_html(district_df)
+        + create_legend_html()
+        + create_layer_control_html()
+        + create_brutalist_js(district_df)
     )
     html = html.replace('</body>', ui_components + '</body>')
-    
-    # Save to file
+
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(html)
-    
+
     print(f"Dashboard saved to: {output_path}")
     return output_path
+
 
 # ============================================================================
 # MAIN EXECUTION
 # ============================================================================
 if __name__ == '__main__':
-    import os
-    
     script_dir = os.path.dirname(os.path.abspath(__file__))
     csv_path = os.path.join(script_dir, 'deprem-senaryosu-analiz-sonuclar.csv')
     output_path = os.path.join(script_dir, 'istanbul_earthquake_dashboard.html')
-    
+
     generate_dashboard(csv_path, output_path)
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("DASHBOARD GENERATION COMPLETE")
-    print("="*60)
-    print(f"\nOpen the following file in your browser:")
+    print("=" * 60)
+    print("\nOpen the following file in your browser:")
     print(f"  {output_path}")
