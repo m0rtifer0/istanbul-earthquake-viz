@@ -32,7 +32,7 @@ The dataset (`deprem-senaryosu-analiz-sonuclar.csv`) contains earthquake scenari
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/YOUR_USERNAME/istanbul-earthquake-visualization.git
+git clone https://github.com/m0rtifer0/istanbul-earthquake-viz.git
 cd istanbul-earthquake-visualization
 ```
 
